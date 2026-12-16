@@ -19,6 +19,7 @@ from mlx_lm.models.base import create_attention_mask
 from lbfim.convert import convert_model
 from lbfim.littlebit import LittleBitLinear
 from lbfim.memlimits import apply_memory_limits
+from lbfim.train.pad import pad_id_for, pad_to_multiple
 from lbfim.train.checkpoint import latest_checkpoint, load_latest, save_checkpoint
 
 LR = 4e-5
@@ -59,17 +60,27 @@ class SampleStream:
 
 
 def teacher_block_io(teacher, tokens, block):
-    """Teacher hidden state into `block` and out of it, for one sample. Shapes (1, L, hidden)."""
-    h = teacher.model.embed_tokens(mx.array(tokens)[None])
+    """Teacher hidden state into `block` and out of it, for one sample of L tokens.
+
+    The input is padded at the end to P tokens, a multiple of 128
+    (lbfim.train.pad). The hidden state into the block has shape (1, P, hidden).
+    The block output has the real positions only: shape (1, L, hidden).
+    """
+    padded, n = pad_to_multiple(np.asarray(tokens), pad_id=pad_id_for(teacher))
+    h = teacher.model.embed_tokens(mx.array(padded)[None])
     mask = create_attention_mask(h, None)
     for layer in teacher.model.layers[:block]:
         h = layer(h, mask)
-    return h, teacher.model.layers[block](h, mask)
+    return h, teacher.model.layers[block](h, mask)[:, :n]
 
 
 def block_mse(student, block, h_in, target):
-    """MSE between the student block output (for the teacher input h_in) and the teacher block output."""
-    out = student.model.layers[block](h_in, create_attention_mask(h_in, None))
+    """MSE between the student block output (for the teacher input h_in) and the teacher block output.
+
+    h_in can have more positions than target (end padding). The MSE uses the
+    first target.shape[1] positions only.
+    """
+    out = student.model.layers[block](h_in, create_attention_mask(h_in, None))[:, : target.shape[1]]
     return mx.mean(mx.square(out.astype(mx.float32) - target.astype(mx.float32)))
 
 

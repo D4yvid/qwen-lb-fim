@@ -103,13 +103,17 @@ kernel void rope(
 }
 
 // out[i] = silu(gate[i]) * up[i].
+// The sigmoid is the stable form of MLX: exp gets -|g| only, so it never overflows,
+// and a large negative gate gives -0, not NaN, under fast math.
 kernel void silu_mul(
     device const half* gate [[buffer(0)]],
     device const half* up [[buffer(1)]],
     device half* out [[buffer(2)]],
     uint i [[thread_position_in_grid]]) {
     float g = float(gate[i]);
-    out[i] = half(g / (1.0f + exp(-g)) * float(up[i]));
+    float y = 1.0f / (1.0f + exp(-abs(g)));
+    float sig = g < 0.0f ? 1.0f - y : y;
+    out[i] = half(g * sig * float(up[i]));
 }
 
 // Rows of the MLX 4-bit embedding, dequantized to fp32: out[t, i] = q * scale + bias.
@@ -307,4 +311,29 @@ kernel void attention_kv8(
     threadgroup float sm[ATTN_SG], sl[ATTN_SG], sacc[ATTN_SG * ATTN_MAX_DIM];
     attention_impl(q, KVByte{k, k_scales, k_biases}, KVByte{v, v_scales, v_biases}, positions, out,
                    n_heads, n_kv, head_dim, tg, sg, lane, sm, sl, sacc);
+}
+
+// out[t, i] = a[t, i] + b[t, i] + bias[i]. All fp16, the sum is fp32.
+// This adds the main branch, the residual branch and the bias of a LittleBit linear.
+// When has_bias is 0, the kernel does not read bias. Grid: (dim, tokens).
+kernel void add_branches(
+    device const half* a [[buffer(0)]],
+    device const half* b [[buffer(1)]],
+    device const half* bias [[buffer(2)]],
+    device half* out [[buffer(3)]],
+    constant uint& dim [[buffer(4)]],
+    constant uint& has_bias [[buffer(5)]],
+    uint2 gid [[thread_position_in_grid]]) {
+    uint i = gid.x, j = gid.y * dim + gid.x;
+    float s = float(a[j]) + float(b[j]);
+    if (has_bias != 0) s += float(bias[i]);
+    out[j] = half(s);
+}
+
+// h[i] += y[i]. h is the fp32 residual stream, y is fp16.
+kernel void add_residual(
+    device float* h [[buffer(0)]],
+    device const half* y [[buffer(1)]],
+    uint i [[thread_position_in_grid]]) {
+    h[i] += float(y[i]);
 }

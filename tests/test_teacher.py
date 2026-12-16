@@ -159,3 +159,17 @@ def test_teacher_parser_defaults_and_teacher_dir():
     assert args.teacher_dir is None and args.data_dir == "data" and args.k == 32
     args = build_parser().parse_args(["--teacher", "t", "--split", "train", "--teacher-dir", "data/teacher-1.5b"])
     assert args.teacher_dir == "data/teacher-1.5b"
+
+
+def test_teacher_takes_8192_token_samples():
+    import pytest
+
+    import lbfim.teacher as teacher
+    from lbfim.vimreq import PROFILES
+
+    assert teacher.MAX_TOKENS == PROFILES["long"].n_ctx == 8192
+    model = _tiny_model()
+    ids, top = teacher._teacher_rows(model, np.zeros(8192, dtype=np.int32), 4)
+    assert ids.shape == (8192, 4) and top.shape == (8192, 4)
+    with pytest.raises(ValueError, match="limit is 8192"):
+        teacher._teacher_rows(model, np.zeros(8193, dtype=np.int32), 4)

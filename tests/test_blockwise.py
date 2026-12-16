@@ -30,7 +30,9 @@ def test_teacher_input_is_teacher_hidden_state(tiny_teacher):
     h_in, target = teacher_block_io(tiny_teacher, tokens, 1)
     h = tiny_teacher.model.embed_tokens(tokens[None])
     h0 = tiny_teacher.model.layers[0](h, "causal")
-    assert mx.allclose(h_in, h0).item()
+    # h_in is padded to 128 positions (lbfim.train.pad). Compare the real positions.
+    assert h_in.shape[1] == 128
+    assert mx.allclose(h_in[:, :10], h0).item()
     assert mx.allclose(target, tiny_teacher.model.layers[1](h0, "causal")).item()
 
 

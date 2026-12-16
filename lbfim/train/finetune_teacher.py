@@ -40,6 +40,7 @@ from lbfim.memlimits import apply_memory_limits
 from lbfim.train.checkpoint import load_latest, save_checkpoint
 from lbfim.train.e2e import DistillStream, _head, _layers
 from lbfim.train.blockwise import SampleStream
+from lbfim.train.pad import pad_id_for, pad_to_multiple
 
 LR = 1e-5
 WARMUP = 0.02
@@ -83,13 +84,16 @@ def middle_loss(model, tokens, n_prompt, checkpoint=False):
 
     The logits at position p predict token p + 1, so the head runs on positions
     n_prompt - 1 to len(tokens) - 2 only. The activations use the dtype of the
-    embedding weight. The cross-entropy uses float32.
+    embedding weight. The cross-entropy uses float32. The forward input is
+    padded at the end to a multiple of 128 (lbfim.train.pad). The padded
+    positions are after n - 1, so they give no loss.
     """
     n = len(tokens)
     if not 1 <= n_prompt < n:
         raise ValueError(f"n_prompt {n_prompt} must be in [1, {n})")
     dtype = model.model.embed_tokens.weight.dtype
-    hidden = _layers(model, mx.array(tokens)[None], checkpoint, dtype)
+    padded, _ = pad_to_multiple(tokens, pad_id=pad_id_for(model))
+    hidden = _layers(model, mx.array(padded)[None], checkpoint, dtype)
     out = model.model.norm(hidden[-1][0, n_prompt - 1 : n - 1])
     logits = _head(model, out).astype(mx.float32)
     targets = mx.array(tokens[n_prompt:])

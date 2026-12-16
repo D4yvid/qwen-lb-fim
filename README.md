@@ -41,14 +41,16 @@ for lang in c typescript jsx vue html css; do
   uv run python -m lbfim.data.stack --lang "$lang"
 done
 
-# 2. FIM samples
+# 2. FIM samples (70% at 8k context, 30% at 4k), and the 16k eval set
 uv run python -m lbfim.data.samples --split heldout --n 2000 --seed 1
+uv run python -m lbfim.data.samples --split heldout16k --n 500 --profile eval16k --seed 2
 uv run python -m lbfim.data.samples --split train --n 100000000 --seed 0
 
 # 3. Teacher fine-tune, eval and top-k logits
 uv run python -m lbfim.train.finetune_teacher --tokens 20000000 --out runs/teacher-ft
 uv run python -m lbfim.eval.run_eval --model runs/teacher-ft --set data/samples/heldout --out runs/teacher-heldout.json
 uv run python -m lbfim.eval.run_eval --model runs/teacher-ft --set evalsets/crossfile --out runs/teacher-crossfile.json
+uv run python -m lbfim.eval.run_eval --model runs/teacher-ft --set data/samples/heldout16k --out runs/teacher-heldout16k.json
 uv run python -m lbfim.teacher --teacher runs/teacher-ft --split heldout
 uv run python -m lbfim.teacher --teacher runs/teacher-ft --split train
 
@@ -58,6 +60,17 @@ uv run python -m lbfim.sweep --teacher runs/teacher-ft --tokens 100000000
 # 5. Export the selected target for the runner
 uv run python -m lbfim.export runs/sweep-b1.0 runs/final/model.lbf
 ```
+
+Context sizes (owner decision 2026-12-16, `lbfim/vimreq.py` `PROFILES`):
+
+| Use | n_ctx | n_batch | Lines above | Lines below | Extra chunks |
+|---|---|---|---|---|---|
+| Training, 70% of samples (`long`) | 8192 | 4096 | 512 | 128 | 32 |
+| Training, 30% of samples (`short`) | 4096 | 2048 | 256 | 64 | 16 |
+| Inference and the 16k eval (`eval16k`) | 16384 | 8192 | 1024 | 128 | 48 |
+
+The 16k eval reports quality only. It does not decide the sweep. The cross-file
+eval uses `long` by default (`run_eval --profile` sets another profile).
 
 Each stage resumes from its checkpoint, or skips when its output exists. On the Mac
 the stages limit MLX memory to 8 GB. Set `LBFIM_MEMORY_LIMIT_GB` and

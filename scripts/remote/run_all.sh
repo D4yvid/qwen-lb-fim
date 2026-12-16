@@ -107,6 +107,22 @@ $R python -m lbfim.sweep --teacher runs/teacher-ft --tokens "$E2E_TOKENS" --toke
   $L2L || die "sweep"
 ok sweep
 
+stage eval16k
+# Task 20: the 16k eval (n_ctx 16384) reports quality only. It does not change the sweep or the pass rule.
+# A failure here prints WARN and the pipeline continues.
+if [ -d data/samples/heldout16k ]; then
+  for model in runs/teacher-ft runs/sweep-b*/final; do
+    [ -f "$model/config.json" ] || continue
+    case $model in runs/teacher-ft) out=runs/sweep-teacher/heldout16k.json ;; *) out=$(dirname "$model")/heldout16k.json ;; esac
+    [ -s "$out" ] && continue
+    $R python -m lbfim.eval.run_eval --model "$model" --set data/samples/heldout16k --out "$out" \
+      || echo "WARN: run_eval heldout16k for $model failed (info only)"
+  done
+  ok eval16k
+else
+  echo "WARN: data/samples/heldout16k missing, no 16k eval (info only)"
+fi
+
 stage package
 mkdir -p "$RUN/out"
 tar -czf "$RUN/out/results.tgz" runs/teacher-ft runs/sweep-teacher runs/sweep-b*/final runs/sweep-b*/*.json \

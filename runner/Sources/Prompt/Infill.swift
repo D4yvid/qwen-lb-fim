@@ -29,9 +29,11 @@ public struct InfillRequest: Codable, Equatable, Sendable {
 /// The token layout that llama.cpp makes for `/infill` (`format_prompt_infill`,
 /// with `spm_infill = false`). Port of `build_infill_tokens` in `lbfim/infill.py`.
 /// Each piece is tokenized alone, then the token lists are joined.
+/// The defaults are the runner context (n_ctx 16384, n_batch 8192). The Python defaults are
+/// 4096 and 2048, so a parity test with Python must pass these values.
 public func buildInfillTokens(
     _ tok: QwenTokenizer, _ req: InfillRequest,
-    nCtx: Int = 4096, nBatch: Int = 2048, nPredict: Int = 128
+    nCtx: Int = 16384, nBatch: Int = 8192, nPredict: Int = 128
 ) -> [Int32] {
     let fim = tok.fim
     var tokensPrefix = tok.encode(req.inputPrefix)

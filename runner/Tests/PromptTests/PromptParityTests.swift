@@ -13,10 +13,22 @@ import Testing
         #expect(req.inputPrefix.unicodeScalars.elementsEqual(c["input_prefix"]!.string!.unicodeScalars), "\(source)")
         #expect(req.inputSuffix.unicodeScalars.elementsEqual(c["input_suffix"]!.string!.unicodeScalars), "\(source)")
         #expect(req.prompt.unicodeScalars.elementsEqual(c["prompt"]!.string!.unicodeScalars), "\(source)")
-        #expect(buildInfillTokens(tok, req) == c.ids, "\(source)")
+        // The Python fixture uses the build_infill_tokens defaults (n_ctx 4096, n_batch 2048).
+        #expect(buildInfillTokens(tok, req, nCtx: 4096, nBatch: 2048) == c.ids, "\(source)")
         n += 1
     }
     #expect(n >= 130)
+}
+
+@Test func defaultLayoutIsTheLongContext() async throws {
+    let tok = try await Fixtures.tokenizer()
+    let c = try #require(try Fixtures.jsonLines("prompts.jsonl").first {
+        $0["source"]!.string! == "synthetic: 5000 lines, 16 chunks"
+    })
+    let req = makeRequest(prefix: c["prefix"]!.string!, suffix: c["suffix"]!.string!, chunks: c.chunks)
+    let short = buildInfillTokens(tok, req, nCtx: 4096, nBatch: 2048)
+    #expect(buildInfillTokens(tok, req) == buildInfillTokens(tok, req, nCtx: 16384, nBatch: 8192))
+    #expect(buildInfillTokens(tok, req).count > short.count)
 }
 
 @Test func piecesMatchPython() async throws {

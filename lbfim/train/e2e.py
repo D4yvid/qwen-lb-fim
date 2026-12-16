@@ -32,6 +32,7 @@ from lbfim.memlimits import apply_memory_limits
 from lbfim.teacher import TeacherShard, topk_kl
 from lbfim.train.blockwise import SampleStream
 from lbfim.train.checkpoint import latest_checkpoint, load_latest, save_checkpoint
+from lbfim.train.pad import pad_id_for, pad_to_multiple
 
 LR = 4e-5
 WARMUP = 0.02
@@ -44,7 +45,8 @@ LOG_EVERY = 10
 COMPUTE_DTYPE = mx.bfloat16
 # Positions per piece of the vocabulary head. One piece of 128 positions makes
 # float32 logits of about 78 MB for the Qwen vocabulary. Larger pieces raise the
-# peak memory at sequence 4096 (512: 9.65 GB, 256: 8.10 GB, 128: 6.96 GB in bf16).
+# peak memory at sequence 4096 (512: 9.65 GB, 256: 8.10 GB, 128: 6.96 GB in bf16, Mac
+# smoke run). Training samples are up to 8192 tokens since Task 20 (lbfim.teacher.MAX_TOKENS).
 CHUNK = 128
 
 
@@ -124,8 +126,13 @@ def hidden_states(model, tokens, checkpoint=False):
 
 
 def teacher_hidden(teacher, tokens):
-    """Output of each teacher layer for one sample, evaluated. No gradients."""
-    hidden = _layers(teacher, mx.array(tokens)[None], checkpoint=False)
+    """Output of each teacher layer for one sample, evaluated. No gradients.
+
+    The input is padded to a multiple of 128 (lbfim.train.pad). The outputs
+    have the real positions only.
+    """
+    padded, n = pad_to_multiple(tokens, pad_id=pad_id_for(teacher))
+    hidden = [h[:, :n] for h in _layers(teacher, mx.array(padded)[None], checkpoint=False)]
     mx.eval(hidden)
     return hidden
 
@@ -151,12 +158,18 @@ def e2e_loss(model, tokens, ids, t_logits, t_hidden=None, checkpoint=False, dtyp
 
     dtype is the activation dtype. For a dtype other than float32, use the
     model inside compute_dtype(model, dtype). The KL and the MSE use float32.
+    The forward input is padded at the end to a multiple of 128
+    (lbfim.train.pad). The KL and the MSE use the real positions only. The
+    teacher rows (ids, t_logits) and t_hidden have the real positions only.
     """
-    hidden = _layers(model, mx.array(tokens)[None], checkpoint, dtype)
+    padded, n = pad_to_multiple(tokens, pad_id=pad_id_for(model))
+    hidden = [h[:, :n] for h in _layers(model, mx.array(padded)[None], checkpoint, dtype)]
     out = model.model.norm(hidden[-1])
     loss = _mean_topk_kl(model, out, mx.array(ids), mx.array(t_logits), checkpoint)
     if t_hidden is not None:
-        mse = [mx.mean(mx.square(h.astype(mx.float32) - t.astype(mx.float32))) for h, t in zip(hidden, t_hidden)]
+        mse = [
+            mx.mean(mx.square(h.astype(mx.float32) - t[:, :n].astype(mx.float32))) for h, t in zip(hidden, t_hidden)
+        ]
         loss = loss + L2L_WEIGHT * sum(mse)
     return loss
 

@@ -83,5 +83,24 @@ def test_keeps_last_two(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["step-2", "step-3"]
 
 
+def test_keep_comes_from_the_environment(tmp_path, monkeypatch):
+    import pytest
+
+    model, optimizer = _toy(), optim.AdamW(learning_rate=1e-2)
+    monkeypatch.setenv("LBFIM_CKPT_KEEP", "1")
+    for step in (1, 2, 3):
+        _step(model, optimizer)
+        save_checkpoint(tmp_path / "one", model, optimizer, {"step": step})
+    assert sorted(p.name for p in (tmp_path / "one").iterdir()) == ["step-3"]
+    monkeypatch.setenv("LBFIM_CKPT_KEEP", "3")
+    for step in (1, 2, 3, 4):
+        save_checkpoint(tmp_path / "three", model, optimizer, {"step": step})
+    assert sorted(p.name for p in (tmp_path / "three").iterdir()) == ["step-2", "step-3", "step-4"]
+    for bad in ("0", "x"):
+        monkeypatch.setenv("LBFIM_CKPT_KEEP", bad)
+        with pytest.raises(ValueError, match="LBFIM_CKPT_KEEP"):
+            save_checkpoint(tmp_path / "bad", model, optimizer, {"step": 9})
+
+
 def test_no_checkpoint_returns_none(tmp_path):
     assert load_latest(tmp_path / "missing", _toy(), optim.AdamW(learning_rate=1e-2)) is None

@@ -125,7 +125,7 @@ def test_all_span_kinds_occur(samples):
 
 
 def test_sample_fits_the_teacher_limit(samples):
-    assert max(len(s.tokens) for s in samples) <= 4096
+    assert max(len(s.tokens) for s in samples) <= 4096  # short profile: n_ctx 4096
     assert all(s.tokens.dtype == np.int32 for s in samples)
 
 
@@ -326,3 +326,74 @@ def test_with_others_reads_the_other_stores_once_per_repo(tmp_path, monkeypatch)
     first = stores.with_others(repo)
     assert stores.with_others(repo) is first
     assert len(calls) == 1
+
+
+def test_draw_profile_mix_is_70_long_30_short():
+    from lbfim.data.samples import draw_profile
+
+    rng = np.random.default_rng(5)
+    got = Counter(draw_profile(rng, "mix") for _ in range(10000))
+    assert set(got) == {"long", "short"}
+    assert abs(got["long"] / 10000 - 0.70) <= 0.02
+    assert all(draw_profile(rng, name) == name for name in ("short", "long", "eval16k"))
+
+
+def test_samples_carry_their_profile(samples):
+    assert {s.profile for s in samples} == {"short"}  # make_sample default
+    assert samples[0].meta()["profile"] == "short"
+
+
+BIG_C = [{"repo": "t/big", "lang": "c", "files": [
+    {"path": f"src/m{k}.c", "text": _c_funcs(f"m{k}", 90)} for k in range(4)]}]
+
+
+@pytest.mark.parametrize("profile,limit", [("long", 8192), ("eval16k", 16384)])
+def test_long_profiles_make_longer_samples_within_n_ctx(tok_fim, profile, limit):
+    from lbfim.vimreq import profile_tokens
+
+    tok, fim = tok_fim
+    rng = np.random.default_rng(3)
+    repo = RepoIndex(BIG_C[0])
+    out = [s for s in (make_sample(tok, fim, repo, rng, ("files", "lines"), profile=profile)
+                       for _ in range(12)) if s is not None]
+    assert out and all(s.profile == profile for s in out)
+    assert max(len(s.tokens) for s in out) > 4096
+    assert max(len(s.tokens) for s in out) <= limit
+    s = make_sample(tok, fim, repo, rng, ("none", "lines"), profile=profile)
+    assert s.tokens[:s.n_prompt].tolist() == profile_tokens(tok, fim, s.text, s.cursor, [], profile)
+
+
+def test_generate_split_mix_stores_profiles_and_heldout16k_name(tmp_path, tok_fim):
+    from lbfim.data.stack import is_heldout
+
+    tok, fim = tok_fim
+    repos = tmp_path / "repos"
+    name = next(f"acme/site{i}" for i in range(10000) if is_heldout(f"acme/site{i}"))
+    _store_through_stack(repos, "html", name, [{"path": "index.html", "text": HTML_PAGE}])
+    _store_through_stack(repos, "css", name, [{"path": "css/site.css", "text": SITE_CSS}])
+    report = generate_split(tok, fim, repos, tmp_path / "out", "heldout", 80, 0, langs=("html",), log=None)
+    meta = [json.loads(line) for p in sorted((tmp_path / "out" / "heldout").glob("*.meta.jsonl"))
+            for line in p.read_text().splitlines()]
+    assert {m["profile"] for m in meta} == {"long", "short"}
+    assert report["profile"] == "mix" and set(report["profiles"]) == {"long", "short"}
+
+    report = generate_split(tok, fim, repos, tmp_path / "out", "heldout", 10, 2, langs=("html",), log=None,
+                            profile="eval16k", out_name="heldout16k")
+    meta = [json.loads(line) for p in sorted((tmp_path / "out" / "heldout16k").glob("*.meta.jsonl"))
+            for line in p.read_text().splitlines()]
+    assert len(meta) == 10 and {m["profile"] for m in meta} == {"eval16k"}
+    assert report["split"] == "heldout16k" and (tmp_path / "out" / "heldout").is_dir()
+
+
+def test_cli_heldout16k_reads_heldout_repos(monkeypatch, tmp_path):
+    import lbfim.data.samples as samples_mod
+
+    calls = []
+    monkeypatch.setattr(samples_mod, "load_tokenizer", lambda: (None, None))
+    monkeypatch.setattr(samples_mod, "generate_split",
+                        lambda tok, fim, repos, out, split, n, seed, **kw: calls.append((split, n, seed, kw)) or {})
+    samples_mod.main(["--split", "heldout16k", "--n", "500", "--profile", "eval16k", "--seed", "2",
+                      "--out", str(tmp_path)])
+    assert calls == [("heldout", 500, 2, {"profile": "eval16k", "out_name": "heldout16k"})]
+    samples_mod.main(["--split", "train", "--n", "9", "--out", str(tmp_path)])
+    assert calls[-1] == ("train", 9, 0, {"profile": "mix", "out_name": "train"})

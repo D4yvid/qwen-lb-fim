@@ -34,6 +34,8 @@ public struct Kernels {
     private let kvQuantizePipe: MTLComputePipelineState
     private let attentionF16Pipe: MTLComputePipelineState
     private let attentionKV8Pipe: MTLComputePipelineState
+    private let addBranchesPipe: MTLComputePipelineState
+    private let addResidualPipe: MTLComputePipelineState
 
     public init(context: MetalContext) throws {
         binaryMatmulPipe = try context.pipeline("binary_matmul")
@@ -45,6 +47,8 @@ public struct Kernels {
         kvQuantizePipe = try context.pipeline("kv_quantize")
         attentionF16Pipe = try context.pipeline("attention_f16")
         attentionKV8Pipe = try context.pipeline("attention_kv8")
+        addBranchesPipe = try context.pipeline("add_branches")
+        addResidualPipe = try context.pipeline("add_residual")
     }
 
     /// `out[r] = postScale[r] * Σ_c sign(r,c) * x[c] * preScale[c]`. `signs` holds packed rows
@@ -173,6 +177,28 @@ public struct Kernels {
         setU32(enc, headDim, first + 2)
         enc.dispatchThreadgroups(MTLSize(width: nHeads, height: tokens, depth: 1),
                                  threadsPerThreadgroup: MTLSize(width: 32 * Self.attentionSimdgroups, height: 1, depth: 1))
+    }
+
+    /// `out[t, i] = a[t, i] + b[t, i] + bias[i]` for `tokens` rows of `dim` fp16 values. The sum is fp32.
+    /// With `bias == nil`, the kernel adds no bias. `out` can be a KV cache row.
+    public func addBranches(_ enc: MTLComputeCommandEncoder, a: BufferRef, b: BufferRef, bias: BufferRef?, tokens: Int,
+                            dim: Int, out: BufferRef) {
+        guard tokens > 0, dim > 0 else { return }
+        enc.setComputePipelineState(addBranchesPipe)
+        set(enc, [a, b, bias ?? a, out])
+        setU32(enc, dim, 4)
+        setU32(enc, bias == nil ? 0 : 1, 5)
+        enc.dispatchThreads(MTLSize(width: dim, height: tokens, depth: 1),
+                            threadsPerThreadgroup: MTLSize(width: min(dim, 256), height: 1, depth: 1))
+    }
+
+    /// `h[i] += y[i]` for `count` values. `h` is the fp32 residual stream, `y` is fp16.
+    public func addResidual(_ enc: MTLComputeCommandEncoder, h: BufferRef, y: BufferRef, count: Int) {
+        guard count > 0 else { return }
+        enc.setComputePipelineState(addResidualPipe)
+        set(enc, [h, y])
+        enc.dispatchThreads(MTLSize(width: count, height: 1, depth: 1),
+                            threadsPerThreadgroup: MTLSize(width: min(count, 256), height: 1, depth: 1))
     }
 
     private func set(_ enc: MTLComputeCommandEncoder, _ refs: [BufferRef]) {

@@ -31,6 +31,9 @@ GRAD_SUM_DTYPE=${GRAD_SUM_DTYPE:-bfloat16}
 # The 5090 has 32 GB. Do not limit MLX memory (owner decision 2026-12-16).
 export LBFIM_MEMORY_LIMIT_GB=none
 export LBFIM_CACHE_LIMIT_GB=4   # leaves room for a second job on the GPU
+# Disk: the A100 host has 53 GB on /workspace. A 1.5B fine-tune checkpoint is about 15 GB
+# (bf16 weights + float32 AdamW m and v) and the teacher logits need about 19 GB. Keep 1 checkpoint.
+export LBFIM_CKPT_KEEP=1
 # With CUDA graphs on, MLX 0.32.5 runs out of memory on the first training step
 # (cudaGraphInstantiate), even with a 28 GB limit. Graphs off: 9.5k tok/s, peak 26 GB.
 export MLX_USE_CUDA_GRAPHS=0
@@ -82,6 +85,9 @@ until [ -f runs/teacher-ft-1.5b/config.json ]; do
   $R python -m lbfim.train.finetune_teacher --base "$BASE" --tokens "$FT_TOKENS" --out runs/teacher-ft-1.5b \
     --work runs/teacher-ft-1.5b-train --max-steps 150 --grad-sum-dtype "$GRAD_SUM_DTYPE" || die "finetune_teacher"
 done
+# write_final renames the finished folder into place, so config.json means a complete model.
+# The checkpoints are not necessary after that. Remove them to free disk for the teacher logits.
+rm -rf runs/teacher-ft-1.5b-train
 ok teacher-finetune
 
 stage teacher-eval
@@ -119,6 +125,30 @@ stage sweep
 $R python -m lbfim.sweep --teacher runs/teacher-ft-1.5b --tokens "$E2E_TOKENS" --tokens-per-block "$TPB" \
   --order 1.0,0.55,0.3 --name-prefix sweep15 --teacher-dir data/teacher-1.5b $L2L || die "sweep"
 ok sweep
+
+stage eval16k
+# Task 20: the 16k eval (n_ctx 16384) reports quality only. It does not change the sweep or the pass rule.
+# A failure here prints WARN and the pipeline continues.
+if [ -d data/samples/heldout16k ]; then
+  n16=0; n16_ok=0
+  for model in runs/teacher-ft-1.5b runs/sweep15-b*/final; do
+    [ -f "$model/config.json" ] || continue
+    case $model in runs/teacher-ft-1.5b) out=runs/sweep15-teacher/heldout16k.json ;; *) out=$(dirname "$model")/heldout16k.json ;; esac
+    n16=$((n16 + 1))
+    if [ -s "$out" ] || $R python -m lbfim.eval.run_eval --model "$model" --set data/samples/heldout16k --out "$out"; then
+      n16_ok=$((n16_ok + 1))
+    else
+      echo "WARN: run_eval heldout16k for $model failed (info only)"
+    fi
+  done
+  if [ "$n16_ok" -gt 0 ]; then
+    ok "eval16k ($n16_ok of $n16 models)"
+  else
+    echo "WARN: eval16k: no 16k eval result ($n16 models, info only)"
+  fi
+else
+  echo "WARN: data/samples/heldout16k missing, no 16k eval (info only)"
+fi
 
 stage package
 mkdir -p "$RUN/out"

@@ -12,8 +12,10 @@ import mlx.core as mx
 import numpy as np
 
 from lbfim.memlimits import apply_memory_limits
+from lbfim.train.pad import pad_id_for, pad_to_multiple
 
-MAX_TOKENS = 4096
+# The longest training sample: n_ctx of the "long" profile (lbfim.vimreq.PROFILES, Task 20).
+MAX_TOKENS = 8192
 CHUNK = 512
 
 
@@ -65,7 +67,9 @@ class TeacherShard:
 def _teacher_rows(model, tokens, k):
     if len(tokens) > MAX_TOKENS:
         raise ValueError(f"sample has {len(tokens)} tokens, the limit is {MAX_TOKENS}")
-    logits = model(mx.array(tokens)[None])[0]
+    # Pad the input to a multiple of 128 (lbfim.train.pad). Keep the real positions only.
+    padded, n = pad_to_multiple(tokens, pad_id=pad_id_for(model))
+    logits = model(mx.array(padded)[None])[0, :n]
     all_ids, all_top = [], []
     # Work on a chunk of positions at a time, so the full-vocabulary temporaries stay small.
     for lo in range(0, logits.shape[0], CHUNK):

@@ -9,11 +9,17 @@ Shards: {out}/{split}/{shard:05d}.npz with these arrays:
 - n_prompt: int32, the prompt length of each sample. The middle starts there.
 Each shard also has {shard:05d}.meta.jsonl with one JSON line for each sample.
 "text" and "cursor" are the target file without the middle, and the cursor,
-as lbfim.eval.editor.editor_view needs them.
+as lbfim.eval.editor.editor_view needs them. "profile" is the request profile
+(lbfim.vimreq.PROFILES) of the sample.
+
+Profiles (Task 20): train and heldout use the mix, 70% "long" (n_ctx 8192)
+and 30% "short" (n_ctx 4096). heldout16k uses "eval16k" (n_ctx 16384) on the
+held-out repos and goes to {out}/heldout16k.
 
 Usage:
     uv run python -m lbfim.data.samples --split train --n <tokens> --seed S
     uv run python -m lbfim.data.samples --split heldout --n <samples> --seed S
+    uv run python -m lbfim.data.samples --split heldout16k --n <samples> --profile eval16k --seed S
 """
 
 import argparse
@@ -29,8 +35,8 @@ import numpy as np
 
 from lbfim.data.links import DEFAULT_NAME_PATTERN, NAME_PATTERNS, defined_names, file_lang, linked_files
 from lbfim.eval.editor import vim_indent
-from lbfim.infill import build_infill_tokens, load_tokenizer
-from lbfim.vimreq import make_request
+from lbfim.infill import load_tokenizer
+from lbfim.vimreq import get_profile, profile_tokens
 
 LANGS = ("c", "typescript", "jsx", "vue", "html", "css")
 # Fixed share of each language in a split (owner Ruling, 2026-12-16).
@@ -43,10 +49,13 @@ CONTEXT_KINDS = ("chunks", "none", "files")
 CONTEXT_WEIGHTS = (0.80, 0.10, 0.10)
 SPAN_KINDS = ("line_rest", "lines", "block", "chars")
 EMPTY_SHARE = 0.05
-MAX_SAMPLE_TOKENS = 4096  # lbfim.teacher.MAX_TOKENS
+# A sample has at most n_ctx tokens of its profile. The train samples (8192 at most)
+# fit lbfim.teacher.MAX_TOKENS.
 MAX_MIDDLE_TOKENS = 127  # n_predict = 128, with end-of-text
 LINKED_WEIGHT = 3  # cursor weight just before a name that a linked file defines
-MAX_CHUNKS = 16
+# Profile mix of train and heldout (owner decision 2026-12-16): "long" with LONG_SHARE, else "short".
+PROFILE_MODES = ("mix", "short", "long", "eval16k")
+LONG_SHARE = 0.70
 CHUNK_LINES = (16, 32)
 MAX_FILES = 5
 MAX_LINES = 8
@@ -71,11 +80,12 @@ class Sample:
     n_linked: int = 0  # items in input_extra from linked files
     text: str = ""  # target file without the middle
     cursor: int = 0  # character offset of the middle in text
+    profile: str = "short"  # request profile (lbfim.vimreq.PROFILES)
 
     def meta(self) -> dict:
         return {"middle": self.middle, "lang": self.lang, "span_kind": self.span_kind,
                 "n_chunks": self.n_chunks, "context": self.context, "n_linked": self.n_linked,
-                "text": self.text, "cursor": self.cursor}
+                "text": self.text, "cursor": self.cursor, "profile": self.profile}
 
 
 def _lead(s: str) -> int:
@@ -310,7 +320,8 @@ def _chunk(rng, text: str) -> str:
     return "\n".join(lines[s:s + n]) + "\n"
 
 
-def _context(rng, repo: RepoIndex, target: int, kind: str) -> tuple[list[tuple[str, str]], int]:
+def _context(rng, repo: RepoIndex, target: int, kind: str,
+             max_chunks: int) -> tuple[list[tuple[str, str]], int]:
     """input_extra items and the number from linked files.
 
     Linked files are used first, then other files of the repo. Linked items go
@@ -326,7 +337,7 @@ def _context(rng, repo: RepoIndex, target: int, kind: str) -> tuple[list[tuple[s
         return [], 0
     linked_set = set(int(j) for j in linked)
     if kind == "chunks":
-        picks = [sources[i % len(sources)] for i in range(int(rng.integers(1, MAX_CHUNKS + 1)))]
+        picks = [sources[i % len(sources)] for i in range(int(rng.integers(1, max_chunks + 1)))]
         items = [(j, _chunk(rng, repo.files[j]["text"])) for j in picks]
     else:
         picks = sources[:int(rng.integers(1, MAX_FILES + 1))]
@@ -344,8 +355,20 @@ def draw_kinds(rng) -> tuple[str, str]:
     return context, SPAN_KINDS[int(rng.integers(0, len(SPAN_KINDS)))]
 
 
-def make_sample(tok, fim, repo: RepoIndex, rng, kinds: tuple[str, str] | None = None) -> Sample | None:
+def draw_profile(rng, mode: str) -> str:
+    """The profile name of one sample. "mix" gives "long" with LONG_SHARE, else "short"."""
+    if mode == "mix":
+        return "long" if rng.random() < LONG_SHARE else "short"
+    get_profile(mode)  # KeyError for an unknown name
+    return mode
+
+
+def make_sample(tok, fim, repo: RepoIndex, rng, kinds: tuple[str, str] | None = None,
+                profile: str = "short") -> Sample | None:
     """One sample from repo with kinds = (context kind, span kind), or None.
+
+    profile names the request shape and the token layout (lbfim.vimreq.PROFILES).
+    A sample has at most n_ctx tokens of the profile.
 
     None means that the repo cannot make a sample of these kinds: no cursor
     fits after ATTEMPTS tries, or the context kind needs other files and the
@@ -353,6 +376,7 @@ def make_sample(tok, fim, repo: RepoIndex, rng, kinds: tuple[str, str] | None = 
     on another repo. Without kinds, make_sample draws them with draw_kinds.
     """
     context, kind = kinds if kinds is not None else draw_kinds(rng)
+    prof = get_profile(profile)
     if not repo.targets or (context != "none" and len(repo.files) < 2):
         return None
     for _ in range(ATTEMPTS):
@@ -365,14 +389,14 @@ def make_sample(tok, fim, repo: RepoIndex, rng, kinds: tuple[str, str] | None = 
         start, end = bounds
         middle = text[start:end]
         rest = text[:start] + text[end:]
-        chunks, n_linked = _context(rng, repo, target, context)
-        prompt = build_infill_tokens(tok, fim, make_request(rest, start, chunks))
+        chunks, n_linked = _context(rng, repo, target, context, prof.max_chunks)
+        prompt = profile_tokens(tok, fim, rest, start, chunks, prof)
         mid = tok.encode(middle, add_special_tokens=False)
         tokens = prompt + mid + [fim.eot]
-        if len(mid) > MAX_MIDDLE_TOKENS or len(tokens) > MAX_SAMPLE_TOKENS:
+        if len(mid) > MAX_MIDDLE_TOKENS or len(tokens) > prof.n_ctx:
             continue
         return Sample(np.array(tokens, dtype=np.int32), len(prompt), middle, repo.lang, kind,
-                      len(chunks), context, n_linked, rest, start)
+                      len(chunks), context, n_linked, rest, start, prof.name)
     return None
 
 
@@ -448,14 +472,17 @@ def repo_stream(repo_dir: Path, lang: str, split: str, rng):
 
 
 def generate_split(tok, fim, repo_dir: Path, out_dir: Path, split: str, n: int, seed: int,
-                   langs=LANGS, log=print) -> dict:
+                   langs=LANGS, log=print, profile: str = "mix", out_name: str | None = None) -> dict:
     """Write the sample shards of one split. Return the stats.
 
-    n counts tokens for train and samples for heldout. Each language gets a
-    budget from language_budgets. Small languages use their repos again.
-    Every language in langs must have repos in the split.
-    The shards go to a temporary directory first, which then replaces out_dir/split.
+    split names the repo split (train or heldout). n counts tokens for train and
+    samples for heldout. Each language gets a budget from language_budgets.
+    Small languages use their repos again. Every language in langs must have
+    repos in the split. profile is a PROFILE_MODES item (see draw_profile).
+    The shards go to a temporary directory first, which then replaces
+    out_dir/out_name (default: out_dir/split).
     """
+    out_name = out_name or split
     rng = np.random.default_rng(seed)
     missing = [lang for lang in langs
                if not any(p.stat().st_size for p in (repo_dir / lang / split).glob("*.jsonl"))]
@@ -465,28 +492,30 @@ def generate_split(tok, fim, repo_dir: Path, out_dir: Path, split: str, n: int, 
     budgets = language_budgets(n, langs)
     streams = {lang: repo_stream(repo_dir, lang, split, rng) for lang in budgets}
     stores = StoreIndex(repo_dir, split)  # links and context can use files of other languages
-    final, tmp = out_dir / split, out_dir / f"{split}.tmp"
+    final, tmp = out_dir / out_name, out_dir / f"{out_name}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     writer = ShardWriter(tmp)
     done = dict.fromkeys(budgets, 0)
     stats = {lang: Counter() for lang in budgets}
     failures = Counter()
-    pending = {}  # lang -> kinds that no repo could make yet. They stay until a repo makes them.
+    profiles = Counter()
+    pending = {}  # lang -> (kinds, profile) that no repo could make yet. They stay until a repo makes them.
     while True:
         open_langs = [lang for lang in budgets if done[lang] < budgets[lang]]
         if not open_langs:
             break
         lang = min(open_langs, key=lambda x: done[x] / budgets[x])
-        kinds = pending.pop(lang, None) or draw_kinds(rng)
-        sample = make_sample(tok, fim, stores.with_others(next(streams[lang])), rng, kinds)
+        kinds, prof = pending.pop(lang, None) or (draw_kinds(rng), draw_profile(rng, profile))
+        sample = make_sample(tok, fim, stores.with_others(next(streams[lang])), rng, kinds, prof)
         if sample is None:
-            pending[lang] = kinds
+            pending[lang] = (kinds, prof)
             failures[lang] += 1
             if failures[lang] > MAX_FAILURES:
                 raise RuntimeError(f"{lang}: {MAX_FAILURES} repos in a row gave no sample")
             continue
         failures[lang] = 0
         writer.add(sample)
+        profiles[sample.profile] += 1
         done[lang] += len(sample.tokens) if split == "train" else 1
         st = stats[lang]
         st["samples"] += 1
@@ -496,9 +525,10 @@ def generate_split(tok, fim, repo_dir: Path, out_dir: Path, split: str, n: int, 
         st[f"context_{sample.context}"] += 1
         st["linked"] += sample.n_linked > 0
         if sum(s["samples"] for s in stats.values()) % 1000 == 0 and log:
-            log(f"{split}: {sum(s['samples'] for s in stats.values())} samples, {dict(done)}")
+            log(f"{out_name}: {sum(s['samples'] for s in stats.values())} samples, {dict(done)}")
     writer.close()
-    report = {"split": split, "n": n, "seed": seed, "budgets": budgets,
+    report = {"split": out_name, "repo_split": split, "n": n, "seed": seed, "profile": profile,
+              "profiles": dict(profiles), "budgets": budgets,
               "langs": {lang: dict(c) for lang, c in stats.items()}, "shards": writer.shard}
     (tmp / "stats.json").write_text(json.dumps(report, indent=2) + "\n")
     shutil.rmtree(final, ignore_errors=True)
@@ -508,14 +538,19 @@ def generate_split(tok, fim, repo_dir: Path, out_dir: Path, split: str, n: int, 
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--split", required=True, choices=["train", "heldout"])
-    ap.add_argument("--n", type=int, required=True, help="tokens for train, samples for heldout")
+    ap.add_argument("--split", required=True, choices=["train", "heldout", "heldout16k"],
+                    help="heldout16k: held-out repos, written to <out>/heldout16k")
+    ap.add_argument("--n", type=int, required=True, help="tokens for train, samples for heldout and heldout16k")
+    ap.add_argument("--profile", choices=PROFILE_MODES, default="mix",
+                    help="request profile: mix (70%% long, 30%% short) or one profile for all samples")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--repos", type=Path, default=Path("data/repos"))
     ap.add_argument("--out", type=Path, default=Path("data/samples"))
     args = ap.parse_args(argv)
     tok, fim = load_tokenizer()
-    report = generate_split(tok, fim, args.repos, args.out, args.split, args.n, args.seed)
+    repo_split = "heldout" if args.split == "heldout16k" else args.split
+    report = generate_split(tok, fim, args.repos, args.out, repo_split, args.n, args.seed,
+                            profile=args.profile, out_name=args.split)
     print(json.dumps(report, indent=2))
 
 

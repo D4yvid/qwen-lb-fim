@@ -14,7 +14,8 @@ from pathlib import Path
 import mlx.core as mx
 from mlx.utils import tree_flatten, tree_unflatten
 
-KEEP = 2
+KEEP = 2  # checkpoints kept by default. LBFIM_CKPT_KEEP sets another count.
+KEEP_ENV = "LBFIM_CKPT_KEEP"
 _STEP_NAME = re.compile(r"step-(\d+)")
 
 
@@ -36,6 +37,20 @@ def _step_dirs(dir):
     return [path for _, path in sorted(found)]
 
 
+def keep_count():
+    """The number of checkpoints to keep: LBFIM_CKPT_KEEP, else KEEP. It must be 1 or more."""
+    raw = os.environ.get(KEEP_ENV)
+    if raw is None or raw == "":
+        return KEEP
+    try:
+        n = int(raw)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise ValueError(f"{KEEP_ENV} must be an integer of 1 or more, not {raw!r}")
+    return n
+
+
 def latest_checkpoint(dir):
     """Path of the newest step-<n> folder, or None."""
     dirs = _step_dirs(dir)
@@ -43,7 +58,8 @@ def latest_checkpoint(dir):
 
 
 def save_checkpoint(dir, model, optimizer, state):
-    """Write model, optimizer and state to dir/step-<state["step"]>. Keep only the last 2 checkpoints."""
+    """Write model, optimizer and state to dir/step-<state["step"]>. Keep only the last keep_count() checkpoints."""
+    keep = keep_count()
     dir = Path(dir)
     n = int(state["step"])
     tmp, final, old = dir / f"tmp-{n}", dir / f"step-{n}", dir / f"old-{n}"
@@ -62,7 +78,7 @@ def save_checkpoint(dir, model, optimizer, state):
         os.replace(final, old)
     os.replace(tmp, final)
     _fsync(dir)
-    for path in [*_step_dirs(dir)[:-KEEP], *dir.glob("tmp-*"), *dir.glob("old-*")]:
+    for path in [*_step_dirs(dir)[:-keep], *dir.glob("tmp-*"), *dir.glob("old-*")]:
         shutil.rmtree(path)
 
 

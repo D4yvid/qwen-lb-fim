@@ -1,12 +1,12 @@
-"""Peak memory and speed of end-to-end training at sequence 4096, on the real model.
+"""Peak memory and speed of end-to-end training at sequence --seq (default 8192), on the real model.
 
-The sample is the longest training sample, filled to 4096 tokens with the
+The sample is the longest training sample, filled to --seq tokens with the
 start of the second longest one (tokens and stored teacher rows). The script
 runs --micro micro-steps with gradient accumulation and one optimizer update,
 as train_e2e does, and prints mx.get_peak_memory() and tok/s.
 
 Usage:
-    uv run python scripts/e2e_memory.py --from runs/smoke [--dtype float32] [--chunk 512] [--l2l]
+    uv run python scripts/e2e_memory.py --from runs/smoke [--seq 8192] [--dtype float32] [--chunk 512] [--l2l]
 """
 
 import argparse
@@ -25,7 +25,7 @@ from lbfim.teacher import TeacherShard
 from lbfim.train import e2e
 from lbfim.train.checkpoint import load_latest
 
-SEQ = 4096
+SEQ = 8192  # the longest training sample (lbfim.teacher.MAX_TOKENS). --seq sets it.
 GB = 2**30
 
 
@@ -38,11 +38,11 @@ def _sample(stream, i):
     return stream.samples[i], ids, logits
 
 
-def long_sample(stream):
-    """(tokens, ids, logits) of exactly SEQ positions from the two longest samples."""
+def long_sample(stream, seq=SEQ):
+    """(tokens, ids, logits) of exactly seq positions from the two longest samples."""
     order = sorted(range(len(stream)), key=lambda i: len(stream.samples[i]))
     a, b = _sample(stream, order[-1]), _sample(stream, order[-2])
-    n = SEQ - len(a[0])
+    n = seq - len(a[0])
     return tuple(np.concatenate([x, y[:n]]) for x, y in zip(a, b))
 
 
@@ -56,12 +56,13 @@ def main():
     p.add_argument("--micro", type=int, default=3, help="micro-steps before the optimizer update")
     p.add_argument("--l2l", action="store_true")
     p.add_argument("--data-dir", default="data")
+    p.add_argument("--seq", type=int, default=SEQ, help="sequence length of the measured sample")
     args = p.parse_args()
     dtype = getattr(mx, args.dtype)
     e2e.CHUNK = args.chunk
 
-    tokens, ids, logits = long_sample(e2e.DistillStream(args.data_dir, "train"))
-    assert len(tokens) == SEQ
+    tokens, ids, logits = long_sample(e2e.DistillStream(args.data_dir, "train"), args.seq)
+    assert len(tokens) == args.seq
     student, _ = load(MODEL_ID)
     student.set_dtype(mx.float32)
     convert_model(student, args.eff_bit, init=False)
@@ -91,7 +92,7 @@ def main():
     optimizer.update(student, tree_map(lambda g: g / args.micro, grad_sum))
     del grad_sum
     mx.eval(student.trainable_parameters(), optimizer.state)
-    speed = args.micro * SEQ / (time.monotonic() - tic)
+    speed = args.micro * args.seq / (time.monotonic() - tic)
     print(f"dtype {args.dtype} chunk {args.chunk} l2l {args.l2l}: peak {mx.get_peak_memory() / GB:.2f} GB, {speed:.0f} tok/s")
 
 

@@ -59,7 +59,7 @@ The spec does not fix these details. This plan uses the readings below. The plug
 - Hardware: Apple M2 Pro, 16 GB, macOS, shared with daily work. Only one model process runs at a time.
 - Runner and server: Swift and Metal. Weights are memory-mapped (`.lbf`, spec 8.6): one `mmap` of the whole file and one `makeBuffer(bytesNoCopy:)`. Tensor offsets are multiples of 256.
 - The `.lbf` reader matches `lbfim/export.py` and `docs/lbf-format.md` byte for byte: magic `4C 42 46 49 4D 00 00 01`, uint64 little-endian header length at bytes 8 to 15, JSON header, `format_version` 1.
-- Prompt layout: token for token equal to `lbfim/infill.py` `build_infill_tokens` with `n_ctx = 4096`, `n_batch = 2048`, `n_predict = 128`. Literal `"myproject\n"` and `"filename\n"`. Each piece is tokenized alone.
+- Prompt layout: token for token equal to `lbfim/infill.py` `build_infill_tokens` with `n_ctx = 4096`, `n_batch = 2048`, `n_predict = 128` for the parity fixtures. The runner default is `n_ctx = 16384`, `n_batch = 8192` (owner, 2026-12-16: training uses 8192 tokens, inference supports 16384). Literal `"myproject\n"` and `"filename\n"`. Each piece is tokenized alone.
 - Request shape: `lbfim/vimreq.py` `make_request` with `n_prefix = 256` lines, `n_suffix = 64` lines. Up to 16 extra chunks of 16 to 32 lines.
 - Editor view: `lbfim/eval/editor.py` (`server_indent_stop`, `editor_view`). Like the Python port, the Swift port counts Unicode code points, not bytes, inside these functions.
 - Tokenizer: `Qwen/Qwen2.5-Coder-0.5B`. FIM token ids come from the `.lbf` config `fim_tokens`.
@@ -72,7 +72,7 @@ The spec does not fix these details. This plan uses the readings below. The plug
 - Rule languages (G4): C, TypeScript (with TSX), JSX, Vue. Vue rules depend on the Task 10 spike.
 - No language server inside `lbfim-server`. LSP data comes only from `lsp` / `lsp_result` messages. Rule tests use recorded LSP replies.
 - Rules: each rule runs in at most 1.5 s, or the server drops its result. Every suggested edit must parse with no new ERROR nodes in the edited range.
-- Targets (spec 9): first token under 300 ms with a warm KV prefix, under 1.5 s for a cold 4096-token prompt. Decode at least 60 tokens per second. Hint within 1 s after InsertLeave for a project with 1000 files. Runner + server under 300 MB resident, not counting language servers.
+- Targets (spec 9): first token under 300 ms with a warm KV prefix, under 1.5 s for a cold 4096-token prompt. Decode at least 60 tokens per second. Hint within 1 s after InsertLeave for a project with 1000 files. Runner + server at most 400 MB resident at n_ctx 16384 for the completion slot (8-bit KV), weights included, language servers excluded (controller ruling, 2026-12-16. It replaces "under 300 MB"). The completion slot holds 16384 tokens. The edit (rule) slot holds 8192 tokens.
 - Test model: the trained model does not exist yet. Tests use a tiny random-weight model made with `lbfim` code and `lbfim/export.py`. Generated fixtures go in `runner/Tests/Fixtures/generated/` (gitignored). A Swift test that needs a missing fixture fails with the message `missing fixture <name>: run uv run python runner/fixtures/make_fixtures.py`.
 - Do not change files outside `runner/` and `docs/results/`, except where a task says so. Task 16 of the training plan (data languages, `lbfim/data/links.py`) must be committed before Task 9 runs.
 - Git: work on branch `runner-server` in a worktree. Do not push. Every commit message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
@@ -149,7 +149,7 @@ The spec does not fix these details. This plan uses the readings below. The plug
   - `final class QwenTokenizer: Sendable { init(folder: URL, fim: FimTokens) async throws; func encode(_ s: String) -> [Int32]; func piece(_ id: Int32) -> Data }`. `encode` adds no special tokens. `piece` returns the token bytes through the inverse GPT-2 byte map, and empty data for special or added tokens (same as `lbfim/eval/generate.py` `token_piece`).
   - `struct ExtraChunk: Codable, Equatable, Sendable { filename: String; text: String }`
   - `struct InfillRequest: Codable, Equatable, Sendable { inputPrefix, inputSuffix, prompt: String; inputExtra: [ExtraChunk] }`
-  - `func buildInfillTokens(_ tok: QwenTokenizer, _ req: InfillRequest, nCtx: Int = 4096, nBatch: Int = 2048, nPredict: Int = 128) -> [Int32]`
+  - `func buildInfillTokens(_ tok: QwenTokenizer, _ req: InfillRequest, nCtx: Int = 16384, nBatch: Int = 8192, nPredict: Int = 128) -> [Int32]` (defaults raised in Task 4 fix round 1)
   - `func makeRequest(prefix: String, suffix: String, chunks: [ExtraChunk], nPrefix: Int = 256, nSuffix: Int = 64) -> InfillRequest`. It equals Python `make_request(prefix + suffix, len(prefix), chunks)`.
 
 - [ ] **Step 1:** Add to `make_fixtures.py`: `prompts.jsonl`, one JSON object per line with `source`, `prefix`, `suffix`, `chunks` (list of `[filename, text]`), `input_prefix`, `input_suffix`, `prompt`, `ids`. Sources:
@@ -218,7 +218,7 @@ The spec does not fix these details. This plan uses the readings below. The plug
 **Interfaces:**
 - Consumes: `LBFFile`, `MetalContext`, `Kernels`.
 - Produces:
-  - `final class Model { init(file: LBFFile, context: MetalContext, kvBits: Int = 8, maxContext: Int = 4096, slots: Int = 2) throws }`. Slot 0 serves completions. Slot 1 serves rules.
+  - `final class Model { init(file: LBFFile, context: MetalContext, kvBits: Int = 8, maxContext: Int = 16384, slots: Int = 2, ruleContext: Int = 8192, batchSize: Int = 512) throws }`. Slot 0 serves completions and holds `maxContext` tokens. Slot 1 serves rules and holds `min(maxContext, ruleContext)` tokens. The default model keeps one logits row. Only `allLogits` makes a larger logits buffer (as built in Task 4 fix round 1).
   - `struct PrefillResult { let logits: [Float]; let reused: Int }`
   - `func prefill(slot: Int, tokens: [Int32]) throws -> PrefillResult`: reuses the longest common token prefix of the slot cache. When the whole prompt is cached, it runs the last token again to get its logits. Prefill runs in batches of 512 tokens.
   - `func decode(slot: Int, token: Int32) throws -> [Float]`
@@ -252,6 +252,7 @@ The spec does not fix these details. This plan uses the readings below. The plug
 
 - [ ] **Step 3:** Run `swift test --package-path runner --filter ParityTests`. Expected: FAIL.
 - [ ] **Step 4:** Implement `Model`. Bind every tensor to the one `bytesNoCopy` buffer at its file offset. Precompute `v1 * u2` per branch in fp32 at load. Layer order (mlx-lm Qwen2): embed, then per layer `rmsNorm → q,k,v (LittleBit + bias) → rope → kvQuantize/store → attention → o_proj → add`, then `rmsNorm → gate, up → siluMul → down → add`, then the final norm and the 4-bit output head. A LittleBit linear is `V` matvec with pre-scale `v2` and post-scale `v1*u2`, then `U` matvec with post-scale `u1`, for the main and the `_R` branch, plus the bias. Do not loosen a tolerance. If a test fails, find the kernel that differs with the Task 3 fixtures.
+  - **Deviation (as built):** the scale order is the Task 3 order, not a precomputed fp32 `v1*u2`. The V call has pre-scale `v2` and post-scale `v1`. The U call has pre-scale `u2` and post-scale `u1`. The result is the same formula as `LittleBitLinear._branch`, and the Task 3 fixtures check it. Do not add the fp32 product in later tasks.
 - [ ] **Step 5:** Run the tests. Expected: PASS.
 - [ ] **Step 6:** Commit: `git add runner && git commit -m "Add Metal forward pass, 8-bit KV cache and MLX parity tests"`
 
@@ -685,7 +686,7 @@ Start only after Tasks 18 to 20 have rows in `docs/results/runner-speed.md`.
   - `runner/README.md`: build (`swift build -c release --package-path runner`, `runner/scripts/build-metallib.sh`), run (`lbfim-server --model ... --tokenizer ...`), ports, idle exit, the "How this plan reads the contract" list, and how to make fixtures.
 
 - [ ] **Step 1:** Run the bench on `bench/model.lbf` (eff_bit 2.0) with the final defaults. Expected: `warm_first_token_ms` < 300, `cold_prefill_ms` < 1500, `decode_tok_s` ≥ 60.
-- [ ] **Step 2:** Start `lbfim-server` with `bench/model.lbf` and one client. Send a 4096-token `complete`. Read the server RSS with `ps -o rss= -p <pid>`. Expected: under 300 MB.
+- [ ] **Step 2:** Start `lbfim-server` with `bench/model.lbf` and one client. Send a 4096-token `complete`. Read the server RSS with `ps -o rss= -p <pid>`. Expected: at most 400 MB (n_ctx 16384, 8-bit KV).
 - [ ] **Step 3:** If `llama-server` (llama.cpp) is installed, measure its RSS with `Qwen2.5-Coder-0.5B-Q4_K_M.gguf` on the same prompt. Else record the size of that GGUF file as a lower bound. Expected: the lbfim-server RSS is lower (anti-goal 4).
 - [ ] **Step 4:** Run `uv run python runner/fixtures/make_big_project.py --out runner/Tests/Fixtures/generated/big` and `lbfim-bench hint`. Expected: under 1000 ms.
 - [ ] **Step 5:** Write all numbers, pass or fail, in a "Targets" section of `docs/results/runner-speed.md`. If a target fails, stop and report to the owner with the numbers. Do not change a target.

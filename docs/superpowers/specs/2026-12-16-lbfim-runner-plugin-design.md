@@ -49,7 +49,8 @@ The "smart" part lives in the plugin and server (owner: "we can make the plugin 
 - Editor: Vim 9 with vim9script. Vim 9 has no tree-sitter, so parsing runs in the server.
 - Runner and server: Swift and Metal. Weights are memory-mapped (`.lbf`, spec 8.6).
 - Repos (owner, 2026-12-16): the Vim plugin is a separate repo, `~/projects/lbfim.vim`. The Swift runner and server stay in this repo under `runner/`, because they share the `.lbf` format and the MLX parity tests (my call).
-- The prompt must match the training layout token for token: llama.cpp `format_prompt_infill` with the llama.vim request shape (`n_prefix` 256 lines, `n_suffix` 64 lines, up to 16 extra chunks of 16 to 32 lines). The model saw nothing else in training.
+- The prompt must match the training layout token for token: llama.cpp `format_prompt_infill` with the request shapes of `lbfim/vimreq.py` `PROFILES`. Training (Task 20, owner 2026-12-16) uses 70% `long` (`n_ctx` 8192, `n_batch` 4096, 512 lines above, 128 lines below, up to 32 extra chunks) and 30% `short` (`n_ctx` 4096, `n_batch` 2048, 256 and 64 lines, up to 16 chunks). Chunks have 16 to 32 lines. `n_predict` is 128. The model saw nothing else in training.
+- Inference (owner, 2026-12-16): the owner's plugin builds the requests, so the llama.vim defaults do not bind. The runner uses `n_ctx` 16384 and `n_batch` 8192 (the `eval16k` profile). A request has at most 1024 lines above, 128 lines below and 48 extra chunks. Training stays at 8192 tokens (16384 tokens need 30 GB on the RTX 5090 for the 0.5B fine-tune). The 16k eval (`data/samples/heldout16k`) reports the quality at this size.
 - Language servers: clangd (C), typescript-language-server (TS, JS, JSX, TSX), the Vue language server (`.vue`). They run inside Vim through yegappan/lsp.
 
 ## 6. Approaches
@@ -110,7 +111,7 @@ Server → plugin:
 
 Rules:
 
-- `complete` is sent on InsertEnter, after typing pauses (debounce, my call: 120 ms) and on a keymap (default `<C-a><C-n>`). `prefix` holds up to 256 lines and `suffix` up to 64 lines: the training shape (my call; the owner's "about 100 lines" was an example).
+- `complete` is sent on InsertEnter, after typing pauses (debounce, my call: 120 ms) and on a keymap (default `<C-a><C-n>`). `prefix` holds up to 1024 lines and `suffix` up to 128 lines: the `eval16k` request shape (Task 20, owner 2026-12-16).
 - `changed` is sent after any change to a buffer, not only after Insert mode (owner, 2026-12-16): InsertLeave, and TextChanged debounced at 400 ms (my call). This covers `p`, `dd`, `:s`, `.`, undo and LSP renames. `before` is the buffer text at the last `changed` message. Hints show in Normal mode too.
 - `buffer` is sent on BufEnter and on TextChanged (debounced). The server keeps the latest text of each open buffer, so other requests do not resend files.
 - A new `complete` or `changed` cancels the old one of the same kind. Generation stops at once.
@@ -127,8 +128,8 @@ Rules:
 ### 7.4 Context builder
 
 - Builds the exact llama.cpp `/infill` token layout used in training: `<|repo_name|>`, extra chunks with `<|file_sep|>` and file names, then the current file with the FIM tokens.
-- Extra chunks, in this order, up to 16: chunks from files that the current file includes or imports (same link rules as training, `lbfim/data/links.py`), chunks from recently edited buffers, chunks around the symbols in the current window (from the LSP, `textDocument/definition`). Chunk size 16 to 32 lines, as in training.
-- For an edit suggestion, the changed declaration (for example the new prototype from `test.h`) is always the first extra chunk.
+- Extra chunks, in this order, up to 48: chunks from files that the current file includes or imports (same link rules as training, `lbfim/data/links.py`), chunks from recently edited buffers, chunks around the symbols in the current window (from the LSP, `textDocument/definition`). Chunk size 16 to 32 lines, as in training.
+- For an edit suggestion, the changed declaration (for example the new prototype from `test.h`) is always included, as the LAST extra chunk (next to the current file, as training places linked chunks). The extra-chunk budget is n_ctx - n_batch - 2*n_predict (7936 tokens at 16k), so llama.cpp never cuts a chunk (ruling 2026-12-16, runner Task 9).
 
 ### 7.5 Rule engine
 
@@ -145,7 +146,7 @@ Tree-sitter grammars: C, TypeScript, TSX, Vue (with embedded script). Each rule:
 
 - Detect: a function declaration or definition whose parameter list or return type changed (C prototype or definition, TS function, method, or interface method).
 - Find: from a C prototype, `textDocument/definition`. From a C definition, `textDocument/declaration` (the prototype in the header). For TS, `textDocument/implementation` for interface and abstract methods, and the declaration for overloads and `.d.ts` files.
-- Edit: cut the old signature span at the target (from the return type to the opening `{`). The model fills that gap with FIM, with the new declaration as the first extra chunk. If the model output does not parse as a signature with the same name, drop the suggestion.
+- Edit: cut the old signature span at the target (from the return type to the opening `{`). The model fills that gap with FIM, with the new declaration as the last extra chunk (see 7.4). If the model output does not parse as a signature with the same name, drop the suggestion.
 - Call sites (in v1 for TS, owner, 2026-12-16; also C): `textDocument/references` on the function name. Each call whose argument count no longer fits the new parameter list becomes a suggestion. The model fills the argument list with FIM (the gap is the text between the parentheses).
 
 **Quality guard (my call).** Every suggested edit must parse (tree-sitter, no new ERROR nodes in the edited range). Otherwise it is dropped. Each rule runs in at most 1.5 s, or it is dropped.
@@ -180,7 +181,7 @@ The owner changes his own Vim config (coc.nvim to yegappan/lsp, menu keys to `<C
 
 ## 9. Targets
 
-- Completion first token: under 300 ms with a warm KV prefix, under 1.5 s for a cold 4096-token prompt (spec 9).
+- Completion first token: under 300 ms with a warm KV prefix, under 1.5 s for a cold 4096-token prompt (spec 9). A cold 16384-token prompt has no target yet: measure it.
 - Decode: at least 60 tokens per second on the M2 Pro (my call).
 - Hint: shown within 1 s after InsertLeave for a project with 1000 files (my call).
 - Memory: runner + server under 300 MB resident, not counting the language servers (my call).

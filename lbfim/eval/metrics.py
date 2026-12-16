@@ -44,6 +44,8 @@ def summarize(rows: list[dict]) -> dict:
     Each row has "lang", "em" (bool), "em_raw" (bool), "es" (float) and
     "crossfile" (bool). "em" and "es" score the editor view. "em_raw" scores
     the raw model output. A cross-file case passes when "em" is true.
+    When the rows have a "profile" that is not None, "by_profile" holds EM and
+    ES per request profile (lbfim.vimreq.PROFILES).
     """
     by_lang = {}
     for lang in sorted({r["lang"] for r in rows}):
@@ -53,9 +55,13 @@ def summarize(rows: list[dict]) -> dict:
     def rate(key):
         return sum(r[key] for r in cross) / len(cross) if cross else None
 
-    return {
+    out = {
         "by_lang": by_lang,
         "total": _mean(rows),
         "crossfile_pass_rate": rate("em"),
         "crossfile_pass_rate_raw": rate("em_raw"),
     }
+    profiles = sorted({r["profile"] for r in rows if r.get("profile") is not None})
+    if profiles:
+        out["by_profile"] = {p: _mean([r for r in rows if r.get("profile") == p]) for p in profiles}
+    return out

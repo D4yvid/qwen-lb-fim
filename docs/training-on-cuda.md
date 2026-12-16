@@ -157,6 +157,28 @@ The stages limit MLX memory to 8 GB by default (for a Mac). On the GPU host, set
 `LBFIM_MEMORY_LIMIT_GB=none`. `run_all.sh` also sets `LBFIM_CACHE_LIMIT_GB=4`,
 so that a second job can use the GPU at the same time.
 
+### Pad sequences to a multiple of 128
+
+MLX CUDA uses its memory-efficient attention only when the sequence length is a
+multiple of 128. Other lengths take a fallback path that makes the full score
+matrix. Measured on 2026-12-16 (RTX 5090, 0.5B fine-tune step, one sequence):
+
+| Length | Peak | tok/s |
+|---|---|---|
+| 4096 | 13.1 GB | 10.6k |
+| 4095, 4104, 4112, 4128, 4160 | 28.5-29.1 GB | 7.8-8.2k |
+| 4224 (33*128) | 13.2 GB | 11.5k |
+| 5000 | 30.3 GB | 7.5k |
+| 7943 | out of memory | - |
+| 7936, 8064, 8192 | 22.7-23.4 GB | 16.2-16.6k |
+
+The real 8k samples have arbitrary lengths. Thus every training forward pass
+pads its input at the end to a multiple of 128 (`lbfim/train/pad.py`). The pad
+token is `<|endoftext|>`. In a causal model, end padding does not change the
+outputs at the real positions. The losses (teacher fine-tune, block-wise,
+end-to-end) and the stored teacher logits use the real positions only. The
+file formats do not change.
+
 ## Measured speeds (RTX 5090, 0.5B)
 
 | Stage | Speed |

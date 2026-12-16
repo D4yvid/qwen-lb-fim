@@ -22,12 +22,13 @@ step "samples"
 mkdir -p data/old-lang
 [ -d data/samples/train ] && mv data/samples data/old-lang/samples-$(date +%s)
 uv run --no-sync python -m lbfim.data.samples --split heldout --n 2000 --seed 1
+uv run --no-sync python -m lbfim.data.samples --split heldout16k --n 500 --profile eval16k --seed 2
 uv run --no-sync python -m lbfim.data.samples --split train --n 100000000 --seed 0
-cat data/samples/STATS.md 2>/dev/null | tail -20
+{ cat data/samples/STATS.md 2>/dev/null | tail -20; } || true
 echo "PASS: samples"
 
 step "upload"
-tar -czf runs/samples-web.tgz data/samples/train data/samples/heldout
+COPYFILE_DISABLE=1 tar -czf runs/samples-web.tgz data/samples/train data/samples/heldout data/samples/heldout16k
 ls -la runs/samples-web.tgz
 git bundle create runs/littlebit-fim.bundle training-pipeline
 $SCP runs/samples-web.tgz root@${GPU_HOST}:/root/xfer/samples-web.tgz
