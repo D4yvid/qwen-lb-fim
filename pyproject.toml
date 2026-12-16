@@ -1,0 +1,31 @@
+[project]
+name = "littlebit-fim"
+version = "0.1.0"
+description = "LittleBit-compressed Qwen2.5-Coder-0.5B FIM model, trained with MLX"
+requires-python = ">=3.12"
+dependencies = [
+    "datasets>=5.2.0",
+    "huggingface-hub>=2.7.0",
+    "mlx>=0.32.5",
+    "mlx-lm>=0.32.2",
+    "numpy>=2.5.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["lbfim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-m 'not slow'"
+markers = ["slow: takes minutes, for example it converts the real base model"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "torch>=2.15.0",
+]

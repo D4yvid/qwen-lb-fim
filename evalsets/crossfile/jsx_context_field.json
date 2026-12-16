@@ -1,0 +1,14 @@
+{
+  "id": "jsx_context_field",
+  "lang": "jsx",
+  "file": "src/ThemeSwitch.jsx",
+  "text": "import { useContext } from \"react\";\nimport { ThemeContext } from \"./ThemeContext\";\n\nexport function ThemeSwitch() {\n  const ctx = useContext(ThemeContext);\n  return (\n    <button className=\"theme-switch\" onClick={}>\n      {ctx.theme}\n    </button>\n  );\n}\n",
+  "cursor": 213,
+  "chunks": [
+    [
+      "src/ThemeContext.jsx",
+      "import { createContext } from \"react\";\n\nexport const ThemeContext = createContext({\n  theme: \"light\",\n  toggleTheme: () => {},\n});\n"
+    ]
+  ],
+  "expected": "ctx.toggleTheme"
+}

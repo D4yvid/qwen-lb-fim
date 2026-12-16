@@ -1,0 +1,14 @@
+{
+  "id": "html_id_from_stylesheet",
+  "lang": "html",
+  "file": "site/docs.html",
+  "text": "<!DOCTYPE html>\n<html>\n<head>\n  <link rel=\"stylesheet\" href=\"css/layout.css\">\n</head>\n<body>\n  <main id=\"content\">\n    <h1>Docs</h1>\n  </main>\n  <aside id=\"\">\n    <input type=\"text\">\n  </aside>\n</body>\n</html>\n",
+  "cursor": 156,
+  "chunks": [
+    [
+      "site/css/layout.css",
+      "#content {\n  max-width: 60rem;\n  margin: 0 auto;\n}\n\n#search-panel {\n  position: fixed;\n  right: 0;\n  width: 18rem;\n}\n"
+    ]
+  ],
+  "expected": "search-panel"
+}

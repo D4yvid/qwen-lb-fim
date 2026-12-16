@@ -1,0 +1,14 @@
+{
+  "id": "ts_class_method_from_import",
+  "lang": "typescript",
+  "file": "src/todos/keys.ts",
+  "text": "import { TodoStore } from \"./store\";\nimport type { Todo } from \"./todo\";\n\nexport function handleKey(store: TodoStore, todo: Todo, key: string): void {\n  if (key === \"Enter\") {\n    store.toggle(todo.id);\n  } else if (key === \"Delete\") {\n\n  }\n}\n",
+  "cursor": 236,
+  "chunks": [
+    [
+      "src/todos/store.ts",
+      "import type { Todo } from \"./todo\";\n\nexport class TodoStore {\n  private items: Todo[] = [];\n\n  add(title: string): Todo {\n    const todo = { id: this.items.length + 1, title, done: false };\n    this.items.push(todo);\n    return todo;\n  }\n\n  toggle(id: number): void {\n    const t = this.items.find((x) => x.id === id);\n    if (t) t.done = !t.done;\n  }\n\n  remove(id: number): void {\n    this.items = this.items.filter((x) => x.id !== id);\n  }\n}\n"
+    ]
+  ],
+  "expected": "    store.remove(todo.id);"
+}

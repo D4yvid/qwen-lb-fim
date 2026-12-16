@@ -1,0 +1,14 @@
+{
+  "id": "c_linked_list_next",
+  "lang": "c",
+  "file": "src/list.c",
+  "text": "#include \"list.h\"\n\nint list_sum(const List *list) {\n    int sum = 0;\n    for (const Node *n = list->head; n != NULL; n = )\n        sum += n->value;\n    return sum;\n}\n",
+  "cursor": 121,
+  "chunks": [
+    [
+      "src/list.h",
+      "#ifndef LIST_H\n#define LIST_H\n\n#include <stddef.h>\n\ntypedef struct Node {\n    int value;\n    struct Node *next;\n} Node;\n\ntypedef struct {\n    Node *head;\n    size_t count;\n} List;\n\nint list_sum(const List *list);\n\n#endif\n"
+    ]
+  ],
+  "expected": "n->next"
+}

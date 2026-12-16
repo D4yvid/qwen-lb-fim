@@ -1,0 +1,14 @@
+{
+  "id": "ts_enum_member_from_module",
+  "lang": "typescript",
+  "file": "src/log/format.ts",
+  "text": "import { LogLevel } from \"./level\";\n\nexport function levelLabel(level: LogLevel): string {\n  switch (level) {\n    case LogLevel.Debug:\n      return \"DEBUG\";\n    case LogLevel.Info:\n      return \"INFO\";\n\n    case LogLevel.Error:\n      return \"ERROR\";\n  }\n}\n",
+  "cursor": 202,
+  "chunks": [
+    [
+      "src/log/level.ts",
+      "export enum LogLevel {\n  Debug,\n  Info,\n  Warn,\n  Error,\n}\n"
+    ]
+  ],
+  "expected": "    case LogLevel.Warn:\n      return \"WARN\";"
+}

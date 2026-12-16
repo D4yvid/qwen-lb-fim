@@ -1,0 +1,14 @@
+{
+  "id": "vue_child_emit_name",
+  "lang": "vue",
+  "file": "src/components/CartTable.vue",
+  "text": "<template>\n  <table>\n    <CartRow\n      v-for=\"row in rows\"\n      :key=\"row.id\"\n      :row=\"row\"\n\n    />\n  </table>\n</template>\n\n<script setup lang=\"ts\">\nimport CartRow from \"./CartRow.vue\";\nimport { useRows } from \"../rows\";\n\nconst { rows, dropRow } = useRows();\n</script>\n",
+  "cursor": 97,
+  "chunks": [
+    [
+      "src/components/CartRow.vue",
+      "<template>\n  <tr>\n    <td>{{ row.title }}</td>\n    <td><button @click=\"emit('remove-item', row.id)\">x</button></td>\n  </tr>\n</template>\n\n<script setup lang=\"ts\">\ndefineProps<{ row: { id: number; title: string } }>();\nconst emit = defineEmits<{ (e: \"remove-item\", id: number): void }>();\n</script>\n"
+    ]
+  ],
+  "expected": "      @remove-item=\"dropRow\""
+}

@@ -1,0 +1,4 @@
+.build/
+Tests/Fixtures/generated/
+spikes/vue/pack/
+spikes/vue/node_modules/

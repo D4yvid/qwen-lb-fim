@@ -1,0 +1,14 @@
+{
+  "id": "jsx_component_prop_name",
+  "lang": "jsx",
+  "file": "src/HelpButton.jsx",
+  "text": "import { useState } from \"react\";\nimport { Modal } from \"./Modal\";\n\nexport default function HelpButton() {\n  const [showHelp, setShowHelp] = useState(false);\n  return (\n    <>\n      <button onClick={() => setShowHelp(true)}>?</button>\n      <Modal\n        isOpen={showHelp}\n        title=\"Help\"\n\n      >\n        <p>Press Ctrl+K to search.</p>\n      </Modal>\n    </>\n  );\n}\n",
+  "cursor": 295,
+  "chunks": [
+    [
+      "src/Modal.jsx",
+      "export function Modal({ isOpen, onRequestClose, title, children }) {\n  if (!isOpen) return null;\n  return (\n    <div className=\"modal\" onClick={onRequestClose}>\n      <h2>{title}</h2>\n      {children}\n    </div>\n  );\n}\n"
+    ]
+  ],
+  "expected": "        onRequestClose={() => setShowHelp(false)}"
+}

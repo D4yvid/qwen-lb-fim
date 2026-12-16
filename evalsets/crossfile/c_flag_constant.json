@@ -1,0 +1,14 @@
+{
+  "id": "c_flag_constant",
+  "lang": "c",
+  "file": "src/access.c",
+  "text": "#include <stdbool.h>\n\n#include \"perm.h\"\n\nbool can_read(unsigned perms) {\n    return (perms & PERM_READ) != 0;\n}\n\nbool can_modify(unsigned perms) {\n    return (perms & ) != 0;\n}\n",
+  "cursor": 167,
+  "chunks": [
+    [
+      "src/perm.h",
+      "#ifndef PERM_H\n#define PERM_H\n\nenum {\n    PERM_READ = 1 << 0,\n    PERM_WRITE = 1 << 1,\n    PERM_EXEC = 1 << 2,\n};\n\n#endif\n"
+    ]
+  ],
+  "expected": "PERM_WRITE"
+}

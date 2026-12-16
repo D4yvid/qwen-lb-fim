@@ -1,0 +1,14 @@
+{
+  "id": "ts_constant_from_config",
+  "lang": "typescript",
+  "file": "src/net/retry.ts",
+  "text": "import * as cfg from \"../config/constants\";\n\nconst sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));\n\nexport async function withRetry<T>(fn: () => Promise<T>): Promise<T> {\n  for (let attempt = 0; ; attempt++) {\n    try {\n      return await fn();\n    } catch (err) {\n      if (attempt + 1 >= cfg.MAX_RETRIES) throw err;\n\n    }\n  }\n}\n",
+  "cursor": 333,
+  "chunks": [
+    [
+      "src/config/constants.ts",
+      "export const MAX_RETRIES = 3;\nexport const RETRY_DELAY_MS = 250;\nexport const TIMEOUT_MS = 5000;\n"
+    ]
+  ],
+  "expected": "      await sleep(cfg.RETRY_DELAY_MS);"
+}

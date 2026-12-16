@@ -1,0 +1,21 @@
+Copyright (c) 2026 Dayvid Albuquerque
+
+This work is licensed under the Creative Commons Attribution-NonCommercial 4.0
+International License (CC BY-NC 4.0).
+
+Legal code: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+
+NOTICE
+
+This project ports and uses parts of other projects:
+
+- SamsungLabs/LittleBit (https://github.com/SamsungLabs/LittleBit):
+  CC BY-NC 4.0. The LittleBit factorization, its training method and the
+  sign-factor packing come from this project.
+- Qwen2.5-Coder (https://github.com/QwenLM/Qwen2.5-Coder): Apache License 2.0.
+  The trained models are derived from the Qwen2.5-Coder weights and use its
+  tokenizer.
+- llama.cpp (https://github.com/ggml-org/llama.cpp): MIT License. The infill
+  prompt layout ports format_prompt_infill from llama.cpp.
+- bigcode/the-stack-dedup (https://huggingface.co/datasets/bigcode/the-stack-dedup):
+  the training data comes from this dataset, under its terms of use.

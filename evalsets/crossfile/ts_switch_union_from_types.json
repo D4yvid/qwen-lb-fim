@@ -1,0 +1,14 @@
+{
+  "id": "ts_switch_union_from_types",
+  "lang": "typescript",
+  "file": "src/geometry/area.ts",
+  "text": "import type { Shape } from \"./shapes\";\n\nexport function area(s: Shape): number {\n  switch (s.kind) {\n    case \"circle\":\n      return Math.PI * s.r * s.r;\n    case \"square\":\n      return s.side * s.side;\n\n  }\n}\n",
+  "cursor": 203,
+  "chunks": [
+    [
+      "src/geometry/shapes.ts",
+      "export type Shape =\n  | { kind: \"circle\"; r: number }\n  | { kind: \"square\"; side: number }\n  | { kind: \"triangle\"; base: number; height: number };\n"
+    ]
+  ],
+  "expected": "    case \"triangle\":\n      return (s.base * s.height) / 2;"
+}

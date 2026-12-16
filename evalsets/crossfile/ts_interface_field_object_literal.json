@@ -1,0 +1,14 @@
+{
+  "id": "ts_interface_field_object_literal",
+  "lang": "typescript",
+  "file": "src/users/factory.ts",
+  "text": "import type { User } from \"../models/user\";\n\nlet nextId = 1;\n\nexport function newUser(email: string): User {\n  return {\n    id: nextId++,\n    email,\n    displayName: email.split(\"@\")[0],\n\n  };\n}\n",
+  "cursor": 187,
+  "chunks": [
+    [
+      "src/models/user.ts",
+      "export interface User {\n  id: number;\n  email: string;\n  displayName: string;\n  createdAt: Date;\n}\n"
+    ]
+  ],
+  "expected": "    createdAt: new Date(),"
+}

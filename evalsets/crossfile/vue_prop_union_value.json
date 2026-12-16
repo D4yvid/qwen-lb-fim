@@ -1,0 +1,14 @@
+{
+  "id": "vue_prop_union_value",
+  "lang": "vue",
+  "file": "src/views/Settings.vue",
+  "text": "<template>\n  <section>\n    <BaseButton @click=\"save\">Save</BaseButton>\n    <BaseButton  @click=\"deleteAll\">Delete all</BaseButton>\n  </section>\n</template>\n\n<script setup lang=\"ts\">\nimport BaseButton from \"../components/BaseButton.vue\";\n\nfunction save() {}\nfunction deleteAll() {}\n</script>\n",
+  "cursor": 87,
+  "chunks": [
+    [
+      "src/components/BaseButton.vue",
+      "<template>\n  <button :class=\"['btn', `btn--${variant}`]\" :disabled=\"disabled\">\n    <slot />\n  </button>\n</template>\n\n<script setup lang=\"ts\">\nwithDefaults(defineProps<{ variant?: \"primary\" | \"danger\"; disabled?: boolean }>(), {\n  variant: \"primary\",\n  disabled: false,\n});\n</script>\n"
+    ]
+  ],
+  "expected": "variant=\"danger\""
+}

@@ -1,0 +1,14 @@
+{
+  "id": "c_buffer_api_call",
+  "lang": "c",
+  "file": "src/io.c",
+  "text": "#include <stdio.h>\n\n#include \"buffer.h\"\n\nint read_all(FILE *f, Buffer *out) {\n    char tmp[4096];\n    size_t n;\n\n    if (buffer_init(out, sizeof tmp) != 0)\n        return -1;\n    while ((n = fread(tmp, 1, sizeof tmp, f)) > 0) {\n        if () {\n            buffer_free(out);\n            return -1;\n        }\n    }\n    return 0;\n}\n",
+  "cursor": 240,
+  "chunks": [
+    [
+      "src/buffer.h",
+      "#ifndef BUFFER_H\n#define BUFFER_H\n\n#include <stddef.h>\n\ntypedef struct {\n    char *data;\n    size_t len;\n    size_t cap;\n} Buffer;\n\nint buffer_init(Buffer *b, size_t cap);\nint buffer_append(Buffer *b, const char *src, size_t n);\nvoid buffer_free(Buffer *b);\n\n#endif\n"
+    ]
+  ],
+  "expected": "buffer_append(out, tmp, n) != 0"
+}

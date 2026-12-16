@@ -1,0 +1,14 @@
+{
+  "id": "html_class_from_stylesheet",
+  "lang": "html",
+  "file": "site/pricing.html",
+  "text": "<!DOCTYPE html>\n<html>\n<head>\n  <link rel=\"stylesheet\" href=\"css/cards.css\">\n</head>\n<body>\n  <div class=\"card\">\n    <h2 class=\"card-title\">Team plan</h2>\n    <p class=\"\">Pick a plan that fits your team.</p>\n  </div>\n</body>\n</html>\n",
+  "cursor": 169,
+  "chunks": [
+    [
+      "site/css/cards.css",
+      ".card {\n  border: 1px solid #ddd;\n  border-radius: 8px;\n}\n\n.card-title {\n  font-size: 1.25rem;\n}\n\n.card-desc {\n  color: #444;\n  line-height: 1.5;\n}\n"
+    ]
+  ],
+  "expected": "card-desc"
+}

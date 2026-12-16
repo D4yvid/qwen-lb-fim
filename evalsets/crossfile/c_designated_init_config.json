@@ -1,0 +1,14 @@
+{
+  "id": "c_designated_init_config",
+  "lang": "c",
+  "file": "src/config.c",
+  "text": "#include \"config.h\"\n\nServerConfig config_default(void) {\n    ServerConfig cfg = {\n        .host = \"127.0.0.1\",\n        .port = DEFAULT_PORT,\n\n        .max_retries = 3,\n    };\n    return cfg;\n}\n",
+  "cursor": 141,
+  "chunks": [
+    [
+      "src/config.h",
+      "#ifndef CONFIG_H\n#define CONFIG_H\n\n#define DEFAULT_PORT 8080\n#define DEFAULT_TIMEOUT_MS 5000\n\ntypedef struct {\n    const char *host;\n    unsigned short port;\n    int timeout_ms;\n    int max_retries;\n} ServerConfig;\n\nServerConfig config_default(void);\n\n#endif\n"
+    ]
+  ],
+  "expected": "        .timeout_ms = DEFAULT_TIMEOUT_MS,"
+}

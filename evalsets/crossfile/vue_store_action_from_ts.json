@@ -1,0 +1,14 @@
+{
+  "id": "vue_store_action_from_ts",
+  "lang": "vue",
+  "file": "src/views/ProductView.vue",
+  "text": "<template>\n  <button @click=\"onBuy(product)\">Buy</button>\n</template>\n\n<script setup lang=\"ts\">\nimport { useCartStore } from \"../stores/cart\";\nimport type { Product } from \"../types\";\n\nconst props = defineProps<{ product: Product }>();\nconst cart = useCartStore();\n\nfunction onBuy(product: Product) {\n\n}\n</script>\n",
+  "cursor": 301,
+  "chunks": [
+    [
+      "src/stores/cart.ts",
+      "import { defineStore } from \"pinia\";\nimport type { Product } from \"../types\";\n\nexport const useCartStore = defineStore(\"cart\", {\n  state: () => ({ lines: [] as Product[] }),\n  actions: {\n    addItem(product: Product) {\n      this.lines.push(product);\n    },\n    clear() {\n      this.lines = [];\n    },\n  },\n});\n"
+    ]
+  ],
+  "expected": "  cart.addItem(product);"
+}

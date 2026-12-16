@@ -1,0 +1,14 @@
+{
+  "id": "c_vtable_call",
+  "lang": "c",
+  "file": "src/scene.c",
+  "text": "#include <stddef.h>\n\n#include \"shape.h\"\n\ndouble total_area(Shape **shapes, size_t count) {\n    double total = 0.0;\n    for (size_t i = 0; i < count; i++)\n        total += \n    return total;\n}\n",
+  "cursor": 171,
+  "chunks": [
+    [
+      "src/shape.h",
+      "#ifndef SHAPE_H\n#define SHAPE_H\n\ntypedef struct Shape Shape;\n\ntypedef struct {\n    double (*area)(const Shape *self);\n    double (*perimeter)(const Shape *self);\n    void (*destroy)(Shape *self);\n} ShapeVTable;\n\nstruct Shape {\n    const ShapeVTable *vtable;\n};\n\n#endif\n"
+    ]
+  ],
+  "expected": "shapes[i]->vtable->area(shapes[i]);"
+}

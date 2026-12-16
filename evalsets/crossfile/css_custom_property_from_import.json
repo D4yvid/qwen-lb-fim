@@ -1,0 +1,14 @@
+{
+  "id": "css_custom_property_from_import",
+  "lang": "css",
+  "file": "styles/button.css",
+  "text": "@import \"tokens.css\";\n\n.button {\n  padding: var(--space-md);\n  color: white;\n  background: var(--color-accent);\n\n}\n",
+  "cursor": 112,
+  "chunks": [
+    [
+      "styles/tokens.css",
+      ":root {\n  --color-accent: #e11d48;\n  --space-md: 16px;\n  --radius-lg: 12px;\n}\n"
+    ]
+  ],
+  "expected": "  border-radius: var(--radius-lg);"
+}

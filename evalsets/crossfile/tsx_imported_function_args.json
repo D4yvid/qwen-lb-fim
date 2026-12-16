@@ -1,0 +1,18 @@
+{
+  "id": "tsx_imported_function_args",
+  "lang": "typescript",
+  "file": "src/cart/CartLine.tsx",
+  "text": "import { formatPrice } from \"../lib/money\";\nimport type { CartItem } from \"./types\";\nimport { useCurrency } from \"../lib/currency\";\n\nexport function CartLine({ item }: { item: CartItem }) {\n  const currency = useCurrency();\n  return (\n    <li>\n      <span>{item.title}</span>\n      <span className=\"price\">{}</span>\n    </li>\n  );\n}\n",
+  "cursor": 307,
+  "chunks": [
+    [
+      "src/lib/money.ts",
+      "import type { Currency } from \"./currency\";\n\nexport function formatPrice(cents: number, currency: Currency): string {\n  return (cents / 100).toFixed(2) + \" \" + currency;\n}\n"
+    ],
+    [
+      "src/cart/types.ts",
+      "export interface CartItem {\n  id: string;\n  title: string;\n  priceCents: number;\n  quantity: number;\n}\n"
+    ]
+  ],
+  "expected": "formatPrice(item.priceCents, currency)"
+}

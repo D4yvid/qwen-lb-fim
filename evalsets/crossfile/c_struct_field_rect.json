@@ -1,0 +1,14 @@
+{
+  "id": "c_struct_field_rect",
+  "lang": "c",
+  "file": "src/rect.c",
+  "text": "#include \"rect.h\"\n\nbool rect_contains(const Rect *r, int px, int py) {\n    return px >= r->x && px < r->x + r->width &&\n           py >= r->y && py < ;\n}\n",
+  "cursor": 150,
+  "chunks": [
+    [
+      "src/rect.h",
+      "#ifndef RECT_H\n#define RECT_H\n\n#include <stdbool.h>\n\ntypedef struct {\n    int x;\n    int y;\n    int width;\n    int height;\n} Rect;\n\nbool rect_contains(const Rect *r, int px, int py);\n\n#endif\n"
+    ]
+  ],
+  "expected": "r->y + r->height"
+}

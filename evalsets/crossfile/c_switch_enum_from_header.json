@@ -1,0 +1,14 @@
+{
+  "id": "c_switch_enum_from_header",
+  "lang": "c",
+  "file": "src/token.c",
+  "text": "#include \"token.h\"\n\nconst char *token_kind_name(TokenKind kind) {\n    switch (kind) {\n    case TOK_NUMBER: return \"number\";\n    case TOK_IDENT: return \"ident\";\n    case TOK_PLUS: return \"plus\";\n\n    case TOK_STAR: return \"star\";\n    case TOK_SLASH: return \"slash\";\n    case TOK_EOF: return \"eof\";\n    }\n    return \"unknown\";\n}\n",
+  "cursor": 194,
+  "chunks": [
+    [
+      "src/token.h",
+      "#ifndef TOKEN_H\n#define TOKEN_H\n\ntypedef enum {\n    TOK_NUMBER,\n    TOK_IDENT,\n    TOK_PLUS,\n    TOK_MINUS,\n    TOK_STAR,\n    TOK_SLASH,\n    TOK_EOF,\n} TokenKind;\n\ntypedef struct {\n    TokenKind kind;\n    const char *start;\n    int length;\n} Token;\n\nconst char *token_kind_name(TokenKind kind);\n\n#endif\n"
+    ]
+  ],
+  "expected": "    case TOK_MINUS: return \"minus\";"
+}
